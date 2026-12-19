@@ -128,21 +128,22 @@ jobs:
       - name: Disable WebGL Compression
         # Brotli on the .wasm takes minutes per build and the tests never serve the player, so it only costs job time
         if: ${{ matrix.build-target == 'WebGL' }}
-        shell: pwsh
+        shell: bash
         env:
           PROJECT_PATH: ${{ steps.unity-project.outputs.project-path }}
         run: |
-          $path = Join-Path $env:PROJECT_PATH 'ProjectSettings/ProjectSettings.asset'
-          $text = Get-Content -Path $path -Raw
+          set -euo pipefail
+          asset="${PROJECT_PATH}/ProjectSettings/ProjectSettings.asset"
+          updated="${RUNNER_TEMP}/ProjectSettings.asset"
           # 0 is Brotli, 1 is Gzip and 2 is Disabled
-          if ($text -match '(?m)^([ \t]*)webGLCompressionFormat:.*$') {
-            $text = $text -replace '(?m)^([ \t]*)webGLCompressionFormat:.*$', '${1}webGLCompressionFormat: 2'
-          } else {
-            # the asset holds only the PlayerSettings document, whose keys sit two spaces in
-            $text = $text.TrimEnd() + "`n  webGLCompressionFormat: 2`n"
-          }
-          Set-Content -Path $path -Value $text -NoNewline
-          Select-String -Path $path -Pattern 'webGLCompressionFormat'
+          if grep -q 'webGLCompressionFormat:' "${asset}"; then
+            sed -E 's/^([[:space:]]*webGLCompressionFormat:).*$/\1 2/' "${asset}" > "${updated}"
+          else
+            # the asset holds only the PlayerSettings document, whose keys sit two spaces in; $() drops trailing newlines
+            printf '%s\n  webGLCompressionFormat: 2\n' "$(cat "${asset}")" > "${updated}"
+          fi
+          cp "${updated}" "${asset}"
+          grep 'webGLCompressionFormat' "${asset}"
       - uses: ./ # buildalon/unity-action
         name: ${{ matrix.build-target }}-Validate
         with:
